@@ -1,0 +1,347 @@
+﻿<div id="app">
+  <h1>Image → Normal Map Converter</h1>
+  <p class="lead">リピート画像からシームレスなノーマルマップを作成</p>
+
+  <div class="stage" id="stage">
+    <canvas id="main" width="360" height="360"></canvas>
+    <div class="drop" id="dropHint">
+      <div class="dicon">⤓</div>
+      <div>画像をドロップ<br>または クリックして選択</div>
+    </div>
+    <div class="badge" id="info" style="display:none;"></div>
+  </div>
+  <input type="file" id="file" accept="image/*" style="display:none;">
+
+  <div class="controls">
+    <div class="row">
+      <label>凹凸の強さ（±で反転）</label>
+      <input type="range" id="strength" min="-6" max="6" step="0.1" value="2">
+      <output id="strengthVal">2.0</output>
+    </div>
+    <div class="row">
+      <label>ぼかし（ノイズ低減）</label>
+      <input type="range" id="blur" min="0" max="10" step="1" value="0">
+      <output id="blurVal">0</output>
+    </div>
+
+    <div class="row checks">
+      <label class="chk"><input type="checkbox" id="invert"> ハイト反転（明暗を逆にする）</label>
+    </div>
+    <div class="row checks">
+      <label class="chk"><input type="checkbox" id="seamless" checked> シームレス（端をループして計算）</label>
+    </div>
+    <div class="row checks">
+      <label class="chk"><input type="checkbox" id="tile"> 2×2タイル表示で継ぎ目を確認</label>
+    </div>
+
+    <div class="row">
+      <label>表示モード</label>
+      <select id="view">
+        <option value="normal">ノーマルマップ</option>
+        <option value="lit" selected>ライティングプレビュー</option>
+        <option value="height">ハイトマップ（白黒）</option>
+        <option value="source">元画像</option>
+      </select>
+    </div>
+    <div class="row">
+      <label>緑チャンネル</label>
+      <select id="green">
+        <option value="gl">OpenGL (+Y)</option>
+        <option value="dx">DirectX (−Y)</option>
+      </select>
+    </div>
+    <div class="row">
+      <label>書き出し解像度</label>
+      <select id="res">
+        <option value="0" selected>元のサイズ</option>
+        <option value="512">長辺 512</option>
+        <option value="1024">長辺 1024</option>
+        <option value="2048">長辺 2048</option>
+      </select>
+    </div>
+
+    <button id="saveBtn" class="save" disabled>ノーマルマップをPNG保存</button>
+    <button id="replaceBtn" class="mini wide">別の画像を読み込む</button>
+
+    <div id="output" style="display:none;">
+      <p class="outhint">↓ この画像を右クリック（スマホは長押し）→「画像を保存」で保存できます</p>
+      <img id="outImg" alt="normal map">
+    </div>
+  </div>
+
+  <p class="note">
+    ■ 仕組み：画像の明るさを「高さ」として読み取り、その傾きから法線を計算します。
+    白い部分が出っぱり、黒い部分がへこみます（逆なら「ハイト反転」をON）。<br>
+    ■ Unity取り込み：Texture Type を <b>Normal map</b>、Wrap Mode を <b>Repeat</b> に。凹凸が逆に見えたら「緑チャンネル」を切り替え。
+  </p>
+</div>
+
+<style>
+  #app{
+    --panel:#16161b;--panel2:#1d1d24;--line:#2a2a33;--text:#e8e8ee;--muted:#9a9aa6;
+    --accent:#8a7bff;--accent2:#5ad1c9;
+    color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;
+    max-width:560px;margin:0 auto;padding:18px;
+  }
+  #app h1{font-size:20px;font-weight:600;margin:0 0 4px;}
+  .lead{color:var(--muted);font-size:13px;margin:0 0 18px;}
+  .stage{position:relative;display:flex;justify-content:center;margin-bottom:16px;}
+  #main{width:100%;max-width:360px;height:auto;border-radius:14px;background:#0a0a0d;
+    display:block;box-shadow:0 8px 30px rgba(0,0,0,.5);cursor:pointer;}
+  .drop{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:10px;color:var(--muted);font-size:13px;text-align:center;
+    border:2px dashed var(--line);border-radius:14px;pointer-events:none;line-height:1.6;}
+  .drop.over{border-color:var(--accent);color:var(--text);background:rgba(138,123,255,.08);}
+  .dicon{font-size:34px;opacity:.7;}
+  .badge{position:absolute;left:50%;transform:translateX(-50%);bottom:10px;
+    background:rgba(0,0,0,.6);color:var(--muted);font-size:11px;padding:3px 10px;border-radius:20px;}
+  .controls{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:14px 16px;display:flex;flex-direction:column;gap:13px;}
+  .row{display:grid;grid-template-columns:140px 1fr 42px;align-items:center;gap:12px;}
+  .row label{font-size:13px;}
+  .row output{font-size:13px;color:var(--muted);text-align:center;background:var(--panel2);
+    border-radius:7px;padding:4px 0;font-variant-numeric:tabular-nums;}
+  .row select{grid-column:2 / span 2;background:var(--panel2);color:var(--text);
+    border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:13px;}
+  .checks{grid-template-columns:1fr;}
+  .chk{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;}
+  .chk input{width:16px;height:16px;accent-color:var(--accent);}
+  input[type=range]{-webkit-appearance:none;appearance:none;height:4px;border-radius:4px;
+    background:linear-gradient(90deg,var(--accent),var(--accent2));outline:none;}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;
+    background:#fff;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.4);}
+  input[type=range]::-moz-range-thumb{width:18px;height:18px;border:none;border-radius:50%;background:#fff;cursor:pointer;}
+  .mini{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;
+    padding:8px 10px;font-size:12px;cursor:pointer;}
+  .mini:hover{border-color:var(--accent);}
+  .wide{width:100%;}
+  .save{background:var(--accent);color:#fff;border:none;border-radius:10px;padding:13px;
+    font-size:14px;font-weight:600;cursor:pointer;transition:filter .15s;}
+  .save:hover{filter:brightness(1.1);}
+  .save:disabled{opacity:.4;cursor:not-allowed;}
+  .note{font-size:11.5px;color:var(--muted);line-height:1.7;margin-top:14px;}
+  .note b{color:var(--text);}
+  #output{margin-top:6px;display:flex;flex-direction:column;gap:8px;align-items:center;
+    background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px;}
+  .outhint{font-size:12px;color:var(--accent2);margin:0;text-align:center;line-height:1.6;}
+  #outImg{max-width:100%;height:auto;border-radius:8px;image-rendering:auto;
+    box-shadow:0 4px 16px rgba(0,0,0,.4);}
+  @media(max-width:480px){.row{grid-template-columns:120px 1fr 38px;gap:8px;}.row label{font-size:12px;}}
+</style>
+
+<script>
+(function(){
+  "use strict";
+  let srcImage=null, fileName='', prev=null; // prev={gray,w,h}
+  const MAXPREV=512;
+
+  const main=document.getElementById('main'), mctx=main.getContext('2d');
+  const work=document.createElement('canvas'), wctx=work.getContext('2d');
+  const off=document.createElement('canvas'), offctx=off.getContext('2d');
+
+  const $=id=>document.getElementById(id);
+
+  // 画像を指定の長辺に縮小して輝度(0..1)を取得
+  function getGray(longSide){
+    const nw=srcImage.naturalWidth, nh=srcImage.naturalHeight;
+    let w=nw,h=nh;
+    if(longSide>0){
+      const s=longSide/Math.max(nw,nh);
+      if(s<1){ w=Math.max(1,Math.round(nw*s)); h=Math.max(1,Math.round(nh*s)); }
+    }
+    work.width=w; work.height=h;
+    wctx.drawImage(srcImage,0,0,w,h);
+    const d=wctx.getImageData(0,0,w,h).data;
+    const gray=new Float32Array(w*h);
+    for(let i=0,p=0;i<gray.length;i++,p+=4){
+      gray[i]=(0.299*d[p]+0.587*d[p+1]+0.114*d[p+2])/255;
+    }
+    return {gray,w,h};
+  }
+
+  function invertCopy(gray){
+    const o=new Float32Array(gray.length);
+    for(let i=0;i<gray.length;i++)o[i]=1-gray[i];
+    return o;
+  }
+
+  // 分離型ボックスぼかし（wrap/clamp対応）
+  function boxBlur(src,w,h,r,wrap){
+    if(r<=0) return src;
+    const tmp=new Float32Array(w*h), out=new Float32Array(w*h);
+    const n=2*r+1;
+    for(let y=0;y<h;y++){
+      for(let x=0;x<w;x++){
+        let s=0;
+        for(let k=-r;k<=r;k++){
+          let xx=x+k;
+          if(wrap)xx=((xx%w)+w)%w; else xx=xx<0?0:xx>=w?w-1:xx;
+          s+=src[y*w+xx];
+        }
+        tmp[y*w+x]=s/n;
+      }
+    }
+    for(let x=0;x<w;x++){
+      for(let y=0;y<h;y++){
+        let s=0;
+        for(let k=-r;k<=r;k++){
+          let yy=y+k;
+          if(wrap)yy=((yy%h)+h)%h; else yy=yy<0?0:yy>=h?h-1:yy;
+          s+=tmp[yy*w+x];
+        }
+        out[y*w+x]=s/n;
+      }
+    }
+    return out;
+  }
+
+  // ハイト → ノーマル（Sobel、wrap/clampでシームレス制御）
+  function heightToNormal(gray,w,h,strength,greenSign,wrap){
+    const out=new Uint8ClampedArray(w*h*4);
+    const S=(x,y)=>{
+      if(wrap){x=((x%w)+w)%w;y=((y%h)+h)%h;}
+      else{x=x<0?0:x>=w?w-1:x;y=y<0?0:y>=h?h-1:y;}
+      return gray[y*w+x];
+    };
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      const tl=S(x-1,y-1),tm=S(x,y-1),tr=S(x+1,y-1);
+      const ml=S(x-1,y),            mr=S(x+1,y);
+      const bl=S(x-1,y+1),bm=S(x,y+1),br=S(x+1,y+1);
+      const gx=(tr+2*mr+br)-(tl+2*ml+bl);
+      const gy=(bl+2*bm+br)-(tl+2*tm+tr);
+      let nx=-gx*strength, ny=-gy*strength*greenSign, nz=1;
+      const inv=1/Math.sqrt(nx*nx+ny*ny+nz*nz); nx*=inv;ny*=inv;nz*=inv;
+      const o=(y*w+x)*4;
+      out[o]=(nx*0.5+0.5)*255; out[o+1]=(ny*0.5+0.5)*255; out[o+2]=(nz*0.5+0.5)*255; out[o+3]=255;
+    }
+    return out;
+  }
+
+  function makeDisplay(gray,nrm,w,h,view){
+    if(view==='source'){
+      const out=new Uint8ClampedArray(w*h*4);
+      // 元画像はworkに描いてあるのでそれを使う
+      const d=wctx.getImageData(0,0,w,h).data;
+      out.set(d); return out;
+    }
+    if(view==='height'){
+      const out=new Uint8ClampedArray(w*h*4);
+      for(let i=0;i<w*h;i++){const g=Math.max(0,Math.min(1,gray[i]))*255,o=i*4;out[o]=g;out[o+1]=g;out[o+2]=g;out[o+3]=255;}
+      return out;
+    }
+    if(view==='normal') return nrm;
+    // lit
+    const out=new Uint8ClampedArray(w*h*4);
+    let Lx=-0.45,Ly=-0.55,Lz=0.72; const Ln=1/Math.sqrt(Lx*Lx+Ly*Ly+Lz*Lz);Lx*=Ln;Ly*=Ln;Lz*=Ln;
+    let hx=Lx,hy=Ly,hz=Lz+1; const hn=1/Math.sqrt(hx*hx+hy*hy+hz*hz);hx*=hn;hy*=hn;hz*=hn;
+    for(let i=0;i<w*h;i++){
+      const o=i*4;
+      const nx=nrm[o]/255*2-1,ny=nrm[o+1]/255*2-1,nz=nrm[o+2]/255*2-1;
+      let d=nx*Lx+ny*Ly+nz*Lz; if(d<0)d=0;
+      let s=nx*hx+ny*hy+nz*hz; if(s<0)s=0; s=Math.pow(s,20)*0.45;
+      const base=0.80, amb=0.30, c=(base*(amb+0.85*d)+s)*255;
+      out[o]=c;out[o+1]=c;out[o+2]=c;out[o+3]=255;
+    }
+    return out;
+  }
+
+  function buildPixels(gray0,w,h,P){
+    let g=P.invert?invertCopy(gray0):gray0;
+    g=boxBlur(g,w,h,P.blur,P.seamless);
+    const nrm=heightToNormal(g,w,h,P.strength,P.greenSign,P.seamless);
+    return {pixels:makeDisplay(g,nrm,w,h,P.view), normal:nrm};
+  }
+
+  function getParams(){
+    return {
+      strength:+$('strength').value, blur:+$('blur').value,
+      invert:$('invert').checked, seamless:$('seamless').checked,
+      tile:$('tile').checked, view:$('view').value,
+      greenSign:($('green').value==='dx')?-1:1,
+    };
+  }
+
+  function render(){
+    $('strengthVal').textContent=(+$('strength').value).toFixed(1);
+    $('blurVal').textContent=$('blur').value;
+    if(!prev){ // プレースホルダ
+      main.width=360;main.height=360;
+      mctx.clearRect(0,0,360,360);
+      return;
+    }
+    const P=getParams();
+    const {pixels}=buildPixels(prev.gray,prev.w,prev.h,P);
+    off.width=prev.w; off.height=prev.h;
+    offctx.putImageData(new ImageData(pixels,prev.w,prev.h),0,0);
+    const m=P.tile?2:1;
+    main.width=prev.w*m; main.height=prev.h*m;
+    mctx.imageSmoothingEnabled=false;
+    mctx.clearRect(0,0,main.width,main.height);
+    for(let ty=0;ty<m;ty++)for(let tx=0;tx<m;tx++){
+      mctx.drawImage(off,tx*prev.w,ty*prev.h);
+    }
+  }
+
+  // ===== 読み込み =====
+  function loadFile(file){
+    if(!file||!file.type.startsWith('image/'))return;
+    fileName=file.name.replace(/\.[^.]+$/,'');
+    const url=URL.createObjectURL(file);
+    const img=new Image();
+    img.onload=()=>{
+      srcImage=img;
+      prev=getGray(Math.min(MAXPREV,Math.max(img.naturalWidth,img.naturalHeight)));
+      $('dropHint').style.display='none';
+      const info=$('info'); info.style.display='';
+      info.textContent=`${img.naturalWidth} × ${img.naturalHeight}px`;
+      $('saveBtn').disabled=false;
+      URL.revokeObjectURL(url);
+      render();
+    };
+    img.src=url;
+  }
+
+  const fileInput=$('file');
+  fileInput.addEventListener('change',e=>{ if(e.target.files[0])loadFile(e.target.files[0]); });
+  main.addEventListener('click',()=>fileInput.click());
+  $('replaceBtn').addEventListener('click',()=>fileInput.click());
+
+  const stage=$('stage'), hint=$('dropHint');
+  ['dragenter','dragover'].forEach(ev=>stage.addEventListener(ev,e=>{e.preventDefault();hint.classList.add('over');hint.style.display='';}));
+  ['dragleave','drop'].forEach(ev=>stage.addEventListener(ev,e=>{e.preventDefault();hint.classList.remove('over');if(prev)hint.style.display='none';}));
+  stage.addEventListener('drop',e=>{ if(e.dataTransfer.files[0])loadFile(e.dataTransfer.files[0]); });
+
+  // ===== 保存 =====
+  function pad(n){return String(n).padStart(2,'0');}
+  $('saveBtn').addEventListener('click',()=>{
+    if(!srcImage)return;
+    const P=getParams();
+    const longSide=+$('res').value;
+    const src=getGray(longSide); // 書き出し解像度で再取得
+    let g=P.invert?invertCopy(src.gray):src.gray;
+    g=boxBlur(g,src.w,src.h,P.blur,P.seamless);
+    const nrm=heightToNormal(g,src.w,src.h,P.strength,P.greenSign,P.seamless);
+    const ec=document.createElement('canvas'); ec.width=src.w; ec.height=src.h;
+    ec.getContext('2d').putImageData(new ImageData(nrm,src.w,src.h),0,0);
+    const d=new Date();
+    const ts=`${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+    const url=ec.toDataURL('image/png');
+    const name=`${fileName||'texture'}_normal_${src.w}x${src.h}_${ts}.png`;
+    $('outImg').src=url;
+    $('output').style.display='';
+    $('output').scrollIntoView({behavior:'smooth',block:'nearest'});
+    // 自動ダウンロードも試みる（環境によってはブロックされる）
+    try{ const a=document.createElement('a'); a.href=url; a.download=name; a.click(); }catch(e){}
+  });
+
+  // ===== コントロール =====
+  let raf=null;
+  function schedule(){ if(raf)return; raf=requestAnimationFrame(()=>{raf=null;render();}); }
+  document.querySelectorAll('.controls input, .controls select').forEach(el=>{
+    el.addEventListener(el.type==='checkbox'?'change':'input',schedule);
+  });
+
+  render();
+})();
+</script>
